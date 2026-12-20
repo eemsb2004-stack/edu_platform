@@ -1,6 +1,7 @@
-import hashlib, html, json, os, uuid
-from datetime import datetime
+import base64, hashlib, html, json, os, uuid
+from datetime import datetime, timezone
 from pathlib import Path
+import requests
 import streamlit as st
 st.set_page_config(page_title="منصتي التعليمية", page_icon="✨", layout="wide", initial_sidebar_state="expanded")
 BASE_DIR = Path(__file__).resolve().parent
@@ -30,11 +31,19 @@ def _read_json_safe(path: Path):
     except Exception:
         return None
     return None
-def load_store() -> dict:
-    data = _read_json_safe(STORE_FILE)
-    if data is None:
-        data = _read_json_safe(BACKUP_FILE) or _empty_store()
-        save_store(data)
+def _sb_config():
+    url = str(st.secrets.get("SUPABASE_URL", "")).strip().rstrip("/")
+    key = str(st.secrets.get("SUPABASE_KEY", "")).strip()
+    if url and key:
+        return url, key
+    return None, None
+def _sb_headers(key: str) -> dict:
+    return {
+        "apikey": key,
+        "Authorization": f"Bearer {key}",
+        "Content-Type": "application/json",
+    }
+def _normalize_store(data: dict) -> dict:
     data.setdefault("invite_codes", DEFAULT_CODES.copy())
     data.setdefault("users", [])
     data.setdefault("teachers", {})
@@ -42,9 +51,48 @@ def load_store() -> dict:
     data.setdefault("items", [])
     for s in data["students"]:
         s.setdefault("courses", [])
+    for it in data["items"]:
+        it.setdefault("target_mode", "all")
+        it.setdefault("target_emails", [])
+        it.setdefault("attachment_name", "")
+        it.setdefault("attachment_b64", "")
     return data
+def load_store() -> dict:
+    url, key = _sb_config()
+    if url and key:
+        try:
+            res = requests.get(
+                f"{url}/rest/v1/platform_store?id=eq.main&select=payload",
+                headers=_sb_headers(key),
+                timeout=15,
+            )
+            res.raise_for_status()
+            rows = res.json()
+            if rows and isinstance(rows[0].get("payload"), dict):
+                return _normalize_store(rows[0]["payload"])
+        except Exception as e:
+            st.warning(f"تعذر قراءة الحصالة السحابية الآن: {e}")
+    data = _read_json_safe(STORE_FILE)
+    if data is None:
+        data = _read_json_safe(BACKUP_FILE) or _empty_store()
+        save_store(data)
+    return _normalize_store(data)
 def save_store(data: dict) -> None:
-    payload = json.dumps(data, ensure_ascii=False, indent=2)
+    normalized = _normalize_store(data)
+    url, key = _sb_config()
+    if url and key:
+        res = requests.patch(
+            f"{url}/rest/v1/platform_store?id=eq.main",
+            headers=_sb_headers(key),
+            json={
+                "payload": normalized,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            timeout=15,
+        )
+        res.raise_for_status()
+        return
+    payload = json.dumps(normalized, ensure_ascii=False, indent=2)
     tmp_file = BASE_DIR / "platform_data.json.tmp"
     tmp_file.write_text(payload, encoding="utf-8")
     os.replace(tmp_file, STORE_FILE)
@@ -75,7 +123,6 @@ def apply_theme(mode: str):
     [data-testid="stHeaderActionElements"], .stMarkdown a[href^="#"], #MainMenu, footer {{
         display: none !important;
     }}
-    /* حماية أيقونات Streamlit من استبدال الخط العربي بها */
     span[data-testid="stIconMaterial"],
     [class*="material-symbols"],
     [class*="material-icons"] {{
@@ -123,36 +170,6 @@ def apply_theme(mode: str):
         border-radius: 16px !important;
         border: 1px solid {"rgba(255,255,255,0.22)" if mode == "teacher" else "#E2E8F0"} !important;
     }}
-    .stTabs [data-baseweb="tab-list"] {{
-        gap: 10px;
-        background: #FFFFFF;
-        padding: 6px;
-        border-radius: 16px;
-        border: 1px solid #E9D5FF;
-    }}
-    .stTabs [data-baseweb="tab"] {{
-        border-radius: 12px !important;
-        padding: 8px 18px !important;
-        font-weight: 800 !important;
-        color: #4C1D95 !important;
-    }}
-    .stTextInput input, .stTextArea textarea {{
-        background: #FFFFFF !important;
-        color: #1E1B4B !important;
-        border: 1.5px solid #DDD6FE !important;
-        border-radius: 14px !important;
-        padding: 10px 14px !important;
-        font-weight: 600 !important;
-    }}
-    .stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {{
-        background: linear-gradient(135deg, #7C3AED 0%, #EC4899 60%, #F59E0B 100%) !important;
-        color: #FFFFFF !important;
-        border: none !important;
-        border-radius: 14px !important;
-        padding: 10px 20px !important;
-        font-weight: 800 !important;
-        box-shadow: 0 8px 20px rgba(124, 58, 237, 0.22) !important;
-    }}
     .hero-play {{
         background: linear-gradient(125deg, #6D28D9 0%, #DB2777 55%, #F59E0B 100%);
         color: #FFFFFF;
@@ -196,18 +213,6 @@ def apply_theme(mode: str):
     .cf-3 {{ background: linear-gradient(145deg, #FEF3C7, #FDE68A); }}
     .bar-track {{ height: 10px; background: rgba(255,255,255,0.85); border-radius: 999px; overflow: hidden; margin-top: 10px; }}
     .bar-fill {{ height: 100%; border-radius: 999px; }}
-    .feed-fun {{
-        background: #FFFFFF;
-        border: 2px solid #F3E8FF;
-        border-right: 6px solid #EC4899;
-        border-radius: 20px;
-        padding: 16px 20px;
-        margin-bottom: 12px;
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 14px;
-    }}
     .pill-fun {{
         background: #FEF3C7;
         color: #92400E;
@@ -222,6 +227,30 @@ def apply_theme(mode: str):
     .clean-table td {{ padding: 12px 14px; font-weight: 600; color: #1E1B4B; border-bottom: 1px solid #F5F3FF; }}
     </style>
     """, unsafe_allow_html=True)
+def _item_visible_to_student(item: dict, student_email: str) -> bool:
+    if item.get("target_mode") == "selected":
+        return student_email in (item.get("target_emails") or [])
+    return True
+def _render_attachment_controls(item: dict, key_prefix: str):
+    notes = (item.get("notes") or "").strip()
+    if notes:
+        if notes.startswith(("http://", "https://")):
+            st.link_button("🔗 فتح الرابط المرفق", notes)
+        else:
+            st.caption(notes)
+    b64 = item.get("attachment_b64") or ""
+    fname = item.get("attachment_name") or "attachment"
+    if b64:
+        try:
+            raw = base64.b64decode(b64)
+            st.download_button(
+                label=f"⬇️ تحميل المرفق: {fname}",
+                data=raw,
+                file_name=fname,
+                key=f"dl_{key_prefix}_{item['id']}",
+            )
+        except Exception:
+            st.warning("تعذر فك ترميز المرفق.")
 store = load_store()
 user = st.session_state.get("user")
 if not user:
@@ -290,7 +319,7 @@ elif user.get("role") == "teacher":
             st.session_state.clear()
             st.rerun()
     st.markdown(
-        f"<div class='hero-play'><div><h2>أهلاً، {esc(teacher['name'])} 🌟</h2><p>خصّصي المواد لكل طالب وشاركي الدروس بلمسة مبهجة</p></div>{HERO_SVG}</div>",
+        f"<div class='hero-play'><div><h2>أهلاً، {esc(teacher['name'])} 🌟</h2><p>خصّصي المواد والمرفقات لكل طالب على حدة</p></div>{HERO_SVG}</div>",
         unsafe_allow_html=True,
     )
     k1, k2, k3 = st.columns(3, gap="medium")
@@ -336,35 +365,75 @@ elif user.get("role") == "teacher":
                     st.rerun()
     else:
         course = st.selectbox("المقرر الدراسي", teacher["courses"])
+        enrolled_students = [s for s in students if course in s.get("courses", [])]
+        student_options = {f"{s['name']} ({s['email']})": s["email"] for s in enrolled_students}
         tabs = st.tabs(["🎥 مباشر", "🎬 مسجل", "🖍️ أوراق عمل", "✏️ واجبات"])
         for tab, kind in zip(tabs, ["live", "recorded", "worksheet", "homework"]):
             with tab:
+                target_mode_label = st.radio(
+                    "لمن هذا المرفق/المحتوى؟",
+                    ["كل طلاب المقرر", "طلاب محددون فقط"],
+                    horizontal=True,
+                    key=f"mode_{course}_{kind}",
+                )
+                selected_emails = []
+                if target_mode_label == "طلاب محددون فقط":
+                    picked = st.multiselect(
+                        "اختاري الطلاب المستهدفين",
+                        options=list(student_options.keys()),
+                        key=f"picked_{course}_{kind}",
+                    )
+                    selected_emails = [student_options[p] for p in picked]
                 with st.form(f"form_{course}_{kind}", clear_on_submit=True):
                     title = st.text_input("العنوان")
-                    notes = st.text_area("التفاصيل أو الرابط", height=80)
+                    notes = st.text_area("ملاحظات أو رابط", height=70)
+                    uploaded = st.file_uploader("إرفاق ملف للطالب (PDF, صور, Word, إلخ)", key=f"up_{course}_{kind}")
                     if st.form_submit_button("نشر المحتوى", type="primary") and title.strip():
-                        store["items"].append({
-                            "id": uuid.uuid4().hex[:6],
-                            "author": teacher["name"],
-                            "course": course,
-                            "type": kind,
-                            "title": title.strip(),
-                            "notes": notes.strip(),
-                            "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                        })
-                        save_store(store)
-                        st.rerun()
+                        if target_mode_label == "طلاب محددون فقط" and not selected_emails:
+                            st.error("اختاري طالباً واحداً على الأقل.")
+                        else:
+                            att_name, att_b64 = "", ""
+                            if uploaded is not None:
+                                att_name = uploaded.name
+                                att_b64 = base64.b64encode(uploaded.getvalue()).decode("ascii")
+                            store["items"].append({
+                                "id": uuid.uuid4().hex[:6],
+                                "author": teacher["name"],
+                                "course": course,
+                                "type": kind,
+                                "title": title.strip(),
+                                "notes": notes.strip(),
+                                "target_mode": "selected" if target_mode_label == "طلاب محددون فقط" else "all",
+                                "target_emails": selected_emails,
+                                "attachment_name": att_name,
+                                "attachment_b64": att_b64,
+                                "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                            })
+                            save_store(store)
+                            st.rerun()
                 rows = [x for x in reversed(items) if x.get("course") == course and x.get("type") == kind]
                 for it in rows:
-                    st.markdown(
-                        f"<div class='feed-fun'><div><div style='font-weight:800;font-size:1.06rem;color:#1E1B4B;'>{esc(it['title'])}</div><div style='color:#4B5563;margin-top:4px;'>{esc(it.get('notes',''))}</div></div><div class='pill-fun'>{esc(it['at'])}</div></div>",
-                        unsafe_allow_html=True,
+                    audience_txt = (
+                        "للكل"
+                        if it.get("target_mode") != "selected"
+                        else f"مخصص ({len(it.get('target_emails') or [])} طالب)"
                     )
+                    with st.container(border=True):
+                        c_info, c_act = st.columns([5, 1])
+                        c_info.markdown(f"**{esc(it['title'])}** — `{audience_txt}` — *{esc(it['at'])}*")
+                        if c_act.button("🗑️ حذف", key=f"del_item_{it['id']}", use_container_width=True):
+                            store["items"] = [x for x in store["items"] if x.get("id") != it.get("id")]
+                            save_store(store)
+                            st.rerun()
+                        _render_attachment_controls(it, f"t_{course}_{kind}")
 else:
     apply_theme("student")
     rec = next((s for s in store["students"] if s.get("email") == user["email"]), None)
     my_courses = rec.get("courses", []) if rec else []
-    items = [x for x in store["items"] if x.get("course") in my_courses]
+    items = [
+        x for x in store["items"]
+        if x.get("course") in my_courses and _item_visible_to_student(x, user["email"])
+    ]
     with st.sidebar:
         st.markdown(f"<div style='padding:6px 4px 14px 4px;'><div style='font-size:1.45rem;font-weight:800;color:#7C3AED;'>🌈 منصتي</div><div style='font-weight:700;margin-top:6px;'>{esc(user['name'])}</div><div style='color:#64748B;font-size:0.92rem;'>بطل التعلم</div></div>", unsafe_allow_html=True)
         s_nav = st.radio("القائمة", ["نظرة عامة", "الواجبات وأوراق العمل"], label_visibility="collapsed")
@@ -373,7 +442,7 @@ else:
             st.session_state.clear()
             st.rerun()
     st.markdown(
-        f"<div class='hero-play'><div><h2>أهلاً، {esc(user['name'])} 🚀</h2><p>مغامرتك التعليمية وموادك المخصصة بانتظارك</p></div>{HERO_SVG}</div>",
+        f"<div class='hero-play'><div><h2>أهلاً، {esc(user['name'])} 🚀</h2><p>مغامرتك التعليمية ومرفقاتك المخصصة بانتظارك</p></div>{HERO_SVG}</div>",
         unsafe_allow_html=True,
     )
     q = st.text_input("ابحث في دروسك", placeholder="اكتب اسم الدرس أو المادة...")
@@ -401,10 +470,12 @@ else:
         kind_map = {"live": "🎥 مباشر", "recorded": "🎬 مسجل", "worksheet": "🖍️ ورقة عمل", "homework": "✏️ واجب"}
         for it in feed:
             lbl = kind_map.get(it.get("type"), "✨ محتوى")
-            st.markdown(
-                f"<div class='feed-fun'><div><div style='font-weight:800;font-size:1.06rem;color:#1E1B4B;'>{esc(it['title'])}</div><div style='color:#4B5563;margin-top:4px;'>{esc(it.get('course',''))} — {esc(it.get('notes',''))}</div></div><div style='text-align:left;'><span class='pill-fun'>{esc(lbl)}</span><div style='color:#94A3B8;font-size:0.8rem;margin-top:6px;'>{esc(it['at'])}</div></div></div>",
-                unsafe_allow_html=True,
-            )
+            with st.container(border=True):
+                c1, c2 = st.columns([4, 1])
+                c1.markdown(f"**{esc(it['title'])}** — *{esc(it.get('course',''))}*")
+                c2.markdown(f"<span class='pill-fun'>{esc(lbl)}</span>", unsafe_allow_html=True)
+                _render_attachment_controls(it, f"s_{user['email']}")
+                st.caption(it.get("at", ""))
     with side_c:
         st.markdown("#### 🎒 موادي")
         for cname in my_courses:
