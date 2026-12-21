@@ -182,14 +182,20 @@ def apply_theme(mode: str):
         display: none !important;
     }}
 
+    [data-testid="stIconMaterial"],
+    [data-testid="stExpanderToggleIcon"],
+    [data-testid="stSidebarCollapseButton"] span,
     span[data-testid="stIconMaterial"],
     [class*="material-symbols"],
     [class*="material-icons"] {{
         font-family: 'Material Symbols Rounded', 'Material Icons' !important;
+        font-variation-settings: normal !important;
         letter-spacing: normal !important;
+        overflow: hidden !important;
+        max-width: 1.5rem !important;
     }}
 
-    .stApp, .stApp p, .stApp label, .stApp div, .stApp button, .stApp input, .stApp textarea, .stApp span {{
+    .stApp p, .stApp label, .stApp div, .stApp button, .stApp input, .stApp textarea {{
         font-family: 'IBM Plex Sans Arabic', 'Cairo', sans-serif !important;
     }}
 
@@ -249,6 +255,12 @@ def apply_theme(mode: str):
         -webkit-text-fill-color: #94A3B8 !important;
     }}
 
+    [data-testid="stTextInput"] button {{
+        font-family: 'Material Symbols Rounded', 'Material Icons' !important;
+        color: #475569 !important;
+        background: transparent !important;
+    }}
+
     .stButton > button[kind="primary"],
     [data-testid="stBaseButton-primary"] {{
         background: linear-gradient(90deg, #6D28D9 0%, #DB2777 100%) !important;
@@ -283,6 +295,22 @@ def apply_theme(mode: str):
         background: {"rgba(255,255,255,0.14)" if mode == "teacher" else "#F8FAFC"} !important;
         border-radius: 16px !important;
         border: 1px solid {"rgba(255,255,255,0.22)" if mode == "teacher" else "#E2E8F0"} !important;
+    }}
+
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary {{
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+        white-space: nowrap !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+    }}
+
+    [data-testid="stSidebar"] [data-testid="stExpander"] summary p {{
+        margin: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
     }}
 
     .hero-play {{
@@ -344,7 +372,14 @@ def apply_theme(mode: str):
     .clean-table th {{ background: #FAF5FF; color: #4C1D95 !important; text-align: right; padding: 12px 14px; font-weight: 800; border-bottom: 2px solid #F3E8FF; }}
     .clean-table td {{ padding: 12px 14px; font-weight: 600; color: #1E1B4B !important; border-bottom: 1px solid #F5F3FF; }}
 
-    @media (max-width: 640px) {{
+    @media (max-width: 768px) {{
+        [data-testid="stSidebar"] {{
+            min-width: 260px !important;
+            max-width: 82vw !important;
+        }}
+        .block-container {{
+            padding: 1rem 0.9rem 6rem 0.9rem !important;
+        }}
         .hero-play {{
             flex-direction: column;
             align-items: flex-start;
