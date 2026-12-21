@@ -86,6 +86,7 @@ def _normalize_store(data: dict) -> dict:
         it.setdefault("target_emails", [])
         it.setdefault("attachment_name", "")
         it.setdefault("attachment_b64", "")
+        it.setdefault("notes", "")
     return data
 
 
@@ -107,14 +108,14 @@ def load_store() -> dict:
             res = requests.get(
                 f"{url}/rest/v1/platform_store?id=eq.main&select=payload",
                 headers=_sb_headers(key),
-                timeout=15,
+                timeout=12,
             )
             res.raise_for_status()
             rows = res.json()
             if rows and isinstance(rows[0].get("payload"), dict):
                 return _normalize_store(rows[0]["payload"])
-        except Exception as e:
-            st.warning(f"تعذر قراءة الحصالة السحابية الآن: {e}")
+        except Exception:
+            pass
 
     data = _read_json_safe(STORE_FILE)
     if data is None:
@@ -127,6 +128,8 @@ def load_store() -> dict:
 
 def save_store(data: dict) -> None:
     normalized = _normalize_store(data)
+    _write_local_store(normalized)
+
     url, key = _sb_config()
     if url and key:
         headers = _sb_headers(key)
@@ -139,14 +142,11 @@ def save_store(data: dict) -> None:
                     "payload": normalized,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 },
-                timeout=15,
+                timeout=12,
             )
             res.raise_for_status()
-            return
-        except Exception as e:
-            st.warning(f"تعذر الحفظ السحابي الآن، تم الحفظ مؤقتاً: {e}")
-
-    _write_local_store(normalized)
+        except Exception:
+            pass
 
 
 HERO_SVG = """
@@ -166,13 +166,17 @@ def apply_theme(mode: str):
         if mode == "teacher"
         else "#FFFFFF"
     )
-    sidebar_text = "#FFFFFF" if mode == "teacher" else "#1E293B"
+    sidebar_text = "#FFFFFF" if mode == "teacher" else "#1E1B4B"
     sidebar_border = "none" if mode == "teacher" else "1px solid #E2E8F0"
 
     st.markdown(
         f"""
     <style>
     @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap');
+
+    :root {{
+        color-scheme: light !important;
+    }}
 
     [data-testid="stHeaderActionElements"], .stMarkdown a[href^="#"], #MainMenu, footer {{
         display: none !important;
@@ -185,7 +189,7 @@ def apply_theme(mode: str):
         letter-spacing: normal !important;
     }}
 
-    .stApp, .stApp p, .stApp label, .stApp div, .stApp button, .stApp input, .stApp textarea {{
+    .stApp, .stApp p, .stApp label, .stApp div, .stApp button, .stApp input, .stApp textarea, .stApp span {{
         font-family: 'IBM Plex Sans Arabic', 'Cairo', sans-serif !important;
     }}
 
@@ -195,14 +199,63 @@ def apply_theme(mode: str):
             radial-gradient(circle at 92% 14%, #FCE7F3 0%, transparent 38%),
             radial-gradient(circle at 50% 95%, #FEF3C7 0%, transparent 42%),
             #FAF8FF !important;
-        color: #1E1B4B;
+        color: #1E1B4B !important;
     }}
 
     .block-container {{
         direction: rtl;
         text-align: right;
         max-width: 1240px;
-        padding: 1.5rem 2.2rem 3rem 2.2rem !important;
+        padding: 1.25rem 1.25rem 6rem 1.25rem !important;
+    }}
+
+    button[data-baseweb="tab"] {{
+        color: #6B7280 !important;
+        font-weight: 700 !important;
+    }}
+    button[data-baseweb="tab"][aria-selected="true"] {{
+        color: #4C1D95 !important;
+    }}
+
+    [data-testid="stForm"], .surface-fun, .stat-fun {{
+        background: #FFFFFF !important;
+        color: #1E1B4B !important;
+    }}
+
+    [data-testid="stWidgetLabel"] p,
+    [data-testid="stWidgetLabel"] label,
+    .stTextInput label,
+    .stTextArea label,
+    .stSelectbox label,
+    .stMultiSelect label {{
+        color: #312E81 !important;
+        font-weight: 700 !important;
+    }}
+
+    .stTextInput input,
+    .stTextArea textarea,
+    [data-baseweb="input"] input,
+    [data-baseweb="base-input"] {{
+        background-color: #F8FAFC !important;
+        color: #0F172A !important;
+        -webkit-text-fill-color: #0F172A !important;
+        border-color: #CBD5E1 !important;
+        caret-color: #5B21B6 !important;
+    }}
+
+    .stTextInput input::placeholder,
+    .stTextArea textarea::placeholder {{
+        color: #94A3B8 !important;
+        -webkit-text-fill-color: #94A3B8 !important;
+    }}
+
+    .stButton > button[kind="primary"],
+    [data-testid="stBaseButton-primary"] {{
+        background: linear-gradient(90deg, #6D28D9 0%, #DB2777 100%) !important;
+        color: #FFFFFF !important;
+        -webkit-text-fill-color: #FFFFFF !important;
+        border: none !important;
+        font-weight: 800 !important;
     }}
 
     [data-testid="stSidebar"] {{
@@ -219,7 +272,7 @@ def apply_theme(mode: str):
 
     [data-testid="stSidebar"] .stButton > button {{
         background: {"#FFFFFF" if mode == "teacher" else "#F1F5F9"} !important;
-        color: {"#5B21B6" if mode == "teacher" else "#1E293B"} !important;
+        color: {"#5B21B6" if mode == "teacher" else "#1E1B4B"} !important;
         border: none !important;
         border-radius: 14px !important;
         font-weight: 800 !important;
@@ -236,30 +289,28 @@ def apply_theme(mode: str):
         background: linear-gradient(125deg, #6D28D9 0%, #DB2777 55%, #F59E0B 100%);
         color: #FFFFFF;
         border-radius: 26px;
-        padding: 24px 28px;
-        margin-bottom: 22px;
+        padding: 22px 24px;
+        margin-bottom: 20px;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 18px;
+        gap: 16px;
         box-shadow: 0 16px 34px rgba(109, 40, 217, 0.18);
     }}
-    .hero-play h2, .hero-play p {{ color: #FFFFFF !important; margin: 0; }}
-    .hero-play h2 {{ font-size: 1.85rem; font-weight: 800; }}
-    .hero-play p {{ margin-top: 6px; font-weight: 600; opacity: 0.95; }}
+    .hero-play h2, .hero-play p {{ color: #FFFFFF !important; -webkit-text-fill-color: #FFFFFF !important; margin: 0; }}
+    .hero-play h2 {{ font-size: 1.75rem; font-weight: 800; }}
+    .hero-play p {{ margin-top: 6px; font-weight: 600; opacity: 0.96; }}
 
     .stat-fun {{
-        background: #FFFFFF;
         border: 2px solid #F3E8FF;
         border-radius: 22px;
         padding: 18px 22px;
         box-shadow: 0 8px 20px rgba(124, 58, 237, 0.06);
     }}
-    .stat-fun .lbl {{ color: #6B7280; font-weight: 700; font-size: 0.94rem; }}
-    .stat-fun .num {{ color: #4C1D95; font-weight: 800; font-size: 2.05rem; line-height: 1.15; margin-top: 4px; }}
+    .stat-fun .lbl {{ color: #6B7280 !important; font-weight: 700; font-size: 0.94rem; }}
+    .stat-fun .num {{ color: #4C1D95 !important; font-weight: 800; font-size: 2.05rem; line-height: 1.15; margin-top: 4px; }}
 
     .surface-fun {{
-        background: #FFFFFF;
         border: 2px solid #F3E8FF;
         border-radius: 22px;
         padding: 20px 22px;
@@ -282,7 +333,7 @@ def apply_theme(mode: str):
 
     .pill-fun {{
         background: #FEF3C7;
-        color: #92400E;
+        color: #92400E !important;
         padding: 5px 12px;
         border-radius: 999px;
         font-size: 0.84rem;
@@ -290,12 +341,32 @@ def apply_theme(mode: str):
         white-space: nowrap;
     }}
     .clean-table {{ width: 100%; border-collapse: collapse; }}
-    .clean-table th {{ background: #FAF5FF; color: #4C1D95; text-align: right; padding: 12px 14px; font-weight: 800; border-bottom: 2px solid #F3E8FF; }}
-    .clean-table td {{ padding: 12px 14px; font-weight: 600; color: #1E1B4B; border-bottom: 1px solid #F5F3FF; }}
+    .clean-table th {{ background: #FAF5FF; color: #4C1D95 !important; text-align: right; padding: 12px 14px; font-weight: 800; border-bottom: 2px solid #F3E8FF; }}
+    .clean-table td {{ padding: 12px 14px; font-weight: 600; color: #1E1B4B !important; border-bottom: 1px solid #F5F3FF; }}
+
+    @media (max-width: 640px) {{
+        .hero-play {{
+            flex-direction: column;
+            align-items: flex-start;
+            padding: 18px 18px;
+        }}
+        .hero-play svg {{
+            width: 84px;
+            height: 56px;
+            align-self: flex-end;
+        }}
+    }}
     </style>
     """,
         unsafe_allow_html=True,
     )
+
+
+def _normalize_url(text: str) -> str:
+    val = (text or "").strip()
+    if val.startswith("www."):
+        return "https://" + val
+    return val
 
 
 def _item_visible_to_student(item: dict, student_email: str) -> bool:
@@ -305,12 +376,18 @@ def _item_visible_to_student(item: dict, student_email: str) -> bool:
 
 
 def _render_attachment_controls(item: dict, key_prefix: str):
-    notes = (item.get("notes") or "").strip()
+    notes = _normalize_url(item.get("notes") or "")
     if notes:
         if notes.startswith(("http://", "https://")):
-            st.link_button("🔗 فتح الرابط المرفق", notes)
+            safe_href = esc(notes)
+            st.markdown(
+                f"<div style='margin:6px 0 10px 0;'><a href='{safe_href}' target='_blank' rel='noopener noreferrer' "
+                f"style='display:inline-block;background:#EDE9FE;color:#4C1D95;font-weight:800;"
+                f"padding:8px 14px;border-radius:12px;text-decoration:none;'>🔗 فتح الرابط المرفق</a></div>",
+                unsafe_allow_html=True,
+            )
         else:
-            st.caption(notes)
+            st.markdown(f"📝 {esc(notes)}")
 
     b64 = item.get("attachment_b64") or ""
     fname = item.get("attachment_name") or "attachment"
@@ -514,33 +591,37 @@ elif user.get("role") == "teacher":
 
                 with st.form(f"form_{course}_{kind}", clear_on_submit=True):
                     title = st.text_input("العنوان")
-                    notes = st.text_area("ملاحظات أو رابط", height=70)
+                    notes = st.text_area("ملاحظات أو رابط (يبدأ بـ https:// أو www.)", height=70)
                     uploaded = st.file_uploader("إرفاق ملف للطالب (PDF, صور, Word, إلخ)", key=f"up_{course}_{kind}")
-                    if st.form_submit_button("نشر المحتوى", type="primary") and title.strip():
-                        if target_mode_label == "طلاب محددون فقط" and not selected_emails:
-                            st.error("اختاري طالباً واحداً على الأقل.")
-                        else:
-                            att_name, att_b64 = "", ""
-                            if uploaded is not None:
-                                att_name = uploaded.name
-                                att_b64 = base64.b64encode(uploaded.getvalue()).decode("ascii")
-                            store["items"].append(
-                                {
-                                    "id": uuid.uuid4().hex[:6],
-                                    "author": teacher["name"],
-                                    "course": course,
-                                    "type": kind,
-                                    "title": title.strip(),
-                                    "notes": notes.strip(),
-                                    "target_mode": "selected" if target_mode_label == "طلاب محددون فقط" else "all",
-                                    "target_emails": selected_emails,
-                                    "attachment_name": att_name,
-                                    "attachment_b64": att_b64,
-                                    "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-                                }
-                            )
-                            save_store(store)
-                            st.rerun()
+                    submitted = st.form_submit_button("نشر المحتوى", type="primary")
+
+                if submitted:
+                    if not title.strip():
+                        st.error("اكتبي عنواناً للمحتوى.")
+                    elif target_mode_label == "طلاب محددون فقط" and not selected_emails:
+                        st.error("اختاري طالباً واحداً على الأقل.")
+                    else:
+                        att_name, att_b64 = "", ""
+                        if uploaded is not None:
+                            att_name = uploaded.name
+                            att_b64 = base64.b64encode(uploaded.getvalue()).decode("ascii")
+                        store["items"].append(
+                            {
+                                "id": uuid.uuid4().hex[:6],
+                                "author": teacher["name"],
+                                "course": course,
+                                "type": kind,
+                                "title": title.strip(),
+                                "notes": _normalize_url(notes),
+                                "target_mode": "selected" if target_mode_label == "طلاب محددون فقط" else "all",
+                                "target_emails": selected_emails,
+                                "attachment_name": att_name,
+                                "attachment_b64": att_b64,
+                                "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                            }
+                        )
+                        save_store(store)
+                        st.rerun()
 
                 rows = [x for x in reversed(items) if x.get("course") == course and x.get("type") == kind]
                 for it in rows:
